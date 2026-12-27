@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import nbformat
 import pytest
-from loro_sync.kinds.notebook import NotebookModel as LoroNotebook
+from nbmodel import NotebookModel as LoroNotebook
 from loro_sync.rooms import MemoryStore, RoomServer, serve_websockets
 
 import jupyter_nbmodel_client.helpers as helpers_module

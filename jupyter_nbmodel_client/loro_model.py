@@ -13,14 +13,14 @@ from collections.abc import Mapping
 from functools import partial
 
 from loro import LoroDoc
-from loro_sync.kinds.notebook import (
+from nbformat import NotebookNode
+from nbmodel import (
     EXECUTION_IDLE,
     EXECUTION_RUNNING,
     empty_notebook,
 )
-from loro_sync.kinds.notebook import NotebookChange as LoroNotebookChange
-from loro_sync.kinds.notebook import NotebookModel as LoroNotebook
-from nbformat import NotebookNode
+from nbmodel import NotebookChange as LoroNotebookChange
+from nbmodel import NotebookModel as LoroNotebook
 
 from jupyter_nbmodel_client.base import (
     BACKEND_LORO,
