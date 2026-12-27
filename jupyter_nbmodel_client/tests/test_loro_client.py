@@ -509,7 +509,7 @@ def test_datalayer_loro_websocket_url(monkeypatch):
         captured.update(request=request, token=token, **kwargs)
         return _FakeResponse(
             {
-                "endpoint": "/api/spacer/v1/sync/ws/notebook/01NB",
+                "endpoint": "/api/spacer/v1/sync/ws",
                 "kind": "notebook",
                 "token": "room token",
                 "access": "update",

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urljoin
 
 from jupyter_nbmodel_client.base import BACKEND_LORO, BACKEND_YJS, BACKENDS
 from jupyter_nbmodel_client.constants import DEFAULT_LOGGER, HTTP_PROTOCOL_REGEXP, REQUEST_TIMEOUT
@@ -122,7 +122,7 @@ def get_datalayer_loro_websocket_url(
         ``ws…/api/spacer/v1/sync/ws/notebook/<room id>?token=<room token>``
     """
     (log or DEFAULT_LOGGER).debug("Request the notebook room from the Datalayer server.")
-    # The door answers where the room is and a token to enter it.
+    # The door answers where the rooms are and a token to enter this one.
     response = fetch(
         url_path_join(server_url, DATALAYER_SYNC_ENDPOINT, "notebook", quote(room_id, safe="")),
         token,
@@ -139,8 +139,11 @@ def get_datalayer_loro_websocket_url(
         emsg = f"Document {room_id} is a {kind}, not a notebook"
         raise ValueError(emsg)
 
-    base_ws_url = HTTP_PROTOCOL_REGEXP.sub("ws", server_url, 1)
-    return url_path_join(base_ws_url, endpoint) + "?" + urlencode({"token": room_token})
+    # The endpoint is the base of the rooms' websocket, relative to the
+    # door's origin; a room is at `<endpoint>/<kind>/<room id>`.
+    base_ws_url = urljoin(HTTP_PROTOCOL_REGEXP.sub("ws", server_url, 1), endpoint)
+    room_url = url_path_join(base_ws_url, kind, quote(room_id, safe=""))
+    return room_url + "?" + urlencode({"token": room_token})
 
 
 def get_jupyter_notebook_websocket_url(
