@@ -22,15 +22,22 @@ classifiers = [
   "Framework :: Jupyter",
 ]
 dependencies = [
-  "jupyter_ydoc>=3.4.1",
+  "loro>=1.10",
+  "loro-sync>=1.1.0",
   "nbformat>=5.10.4",
-  "pycrdt>=0.12.50",
   "requests",
   "websockets>=15.0.1",
 ]
 
 [project.optional-dependencies]
+# What the Yjs client needs (NbModelClient, YNotebookModel, backend="yjs").
+yjs = [
+  "jupyter_ydoc>=3.4.1",
+  "pycrdt>=0.12.50",
+]
 test = [
+  "jupyter_ydoc>=3.4.1",
+  "pycrdt>=0.12.50",
   "ipykernel",
   "jupyter-kernel-client",
   "jupyter-server-ydoc>=2.3.0",

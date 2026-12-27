@@ -26,7 +26,7 @@ from websockets.asyncio.client import ClientConnection, connect
 
 from jupyter_nbmodel_client._version import VERSION
 from jupyter_nbmodel_client.constants import DEFAULT_LOGGER, REQUEST_TIMEOUT
-from jupyter_nbmodel_client.model import NotebookModel
+from jupyter_nbmodel_client.model import YNotebookModel
 
 # Default value taken from uvicorn: https://www.uvicorn.org/#command-line-options
 # Note: the default size for Tornado is 10MB not 16MB
@@ -107,8 +107,8 @@ async def _listen_to_websocket(
             raise
 
 
-class NbModelClient(NotebookModel):
-    """Client to one Jupyter notebook model.
+class NbModelClient(YNotebookModel):
+    """Client to one Jupyter notebook model held in a Yjs document.
 
     Args:
         ws_url: Endpoint to connect to the collaborative Jupyter notebook.

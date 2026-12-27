@@ -7,64 +7,25 @@ from __future__ import annotations
 import threading
 import typing as t
 import warnings
-from collections.abc import MutableSequence
-from copy import deepcopy
 from functools import partial
 from uuid import uuid4
-from typing import Literal
 
 import pycrdt
 from jupyter_ydoc import YNotebook
-from nbformat import NotebookNode, current_nbformat, versions
+from nbformat import NotebookNode
+
+from jupyter_nbmodel_client.base import (
+    BACKEND_YJS,
+    ChangeCallback,
+    NotebookChange,
+    NotebookModel,
+    current_api,
+)
+from jupyter_nbmodel_client.outputs import output_hook
+from jupyter_nbmodel_client.outputs import persistable_output as _persistable_output
 
 if t.TYPE_CHECKING:
     from jupyter_kernel_client import JupyterKernelClient
-
-current_api = versions[current_nbformat]
-
-try:
-    from jupyter_kernel_client.client import output_hook
-except ImportError:
-
-    def output_hook(outputs: list[dict[str, t.Any]], message: dict[str, t.Any]) -> set[int]:
-        # This is a very simple version - we highly recommend
-        # having `jupyter_kernel_client` installed
-        msg_type = message["header"]["msg_type"]
-        if msg_type == "update_display_data":
-            message = deepcopy(message)
-            msg_type = "display_data"
-            message["header"]["msg_type"] = msg_type
-
-        if msg_type in ("display_data", "stream", "execute_result", "error"):
-            output = current_api.output_from_msg(message)
-            index = len(outputs)
-            outputs.append(output)
-            return {index}
-
-        elif msg_type == "clear_output":
-            size = len(outputs)
-            outputs.clear()
-            return set(range(size))
-
-        return set()
-
-
-def _persistable_output(output: dict[str, t.Any]) -> dict[str, t.Any]:
-    """Copy an output without the kernel protocol fields absent from the nbformat schema.
-
-    ``transient`` is part of the kernel messaging protocol, not of the notebook format; see
-    https://jupyter-client.readthedocs.io/en/stable/messaging.html#display-data. It must be
-    kept in ``outputs`` for ``update_display_data`` matching, but a document may only contain
-    schema-valid outputs.
-
-    Args:
-        output: The output to copy
-
-    Returns:
-        The output without its transient information
-    """
-    return {key: value for key, value in output.items() if key != "transient"}
-
 
 def save_in_notebook_hook(
     lock: threading.Lock, outputs: list[dict], ycell: pycrdt.Map, origin: int, msg: dict
@@ -94,18 +55,20 @@ def save_in_notebook_hook(
                         cell_outputs[index] = _persistable_output(outputs[index])
 
 
-class NotebookModel(MutableSequence):
-    """Notebook model.
+class YNotebookModel(NotebookModel):
+    """Notebook model held in a Yjs document (``jupyter_ydoc``).
 
     Its API is based on a mutable sequence of cells.
     """
+
+    backend = BACKEND_YJS
 
     # FIXME add notebook state (TBC)
     # FIXME add API to clear code cell; aka execution count and outputs
 
     def __init__(self) -> None:
         self._doc: YNotebook
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         """Lock to prevent updating the document in multiple threads simultaneously.
 
         That may induce a Panic error; see https://github.com/datalayer/jupyter-nbmodel-client/issues/12
@@ -113,6 +76,9 @@ class NotebookModel(MutableSequence):
         self._changes_origin = hash(
             uuid4().hex
         )  # hashed ID for doc modification origin - as pycrdt 0.10 return hashed origin and hash(hashed) == hashed
+
+        self._observers: list[ChangeCallback] = []
+        self._observer_subscriptions: tuple | None = None
 
         # Initialize _doc
         self._reset_y_model()
@@ -167,70 +133,6 @@ class NotebookModel(MutableSequence):
                 metadata.clear()
                 metadata.update(value)
 
-    def insert_cell(
-        self, 
-        index: int, 
-        source: str,
-        cell_type: Literal["code", "markdown", "raw"],
-        **kwargs
-    ) -> None:
-        """Insert a cell at the specified position
-        
-        This is a unified insertion interface that automatically creates the appropriate type of cell based on the cell_type parameter.
-        
-        Args:
-            index: Insertion position index (0-based), using -1 to insert at the end
-            source: Cell source code or text content
-            cell_type: Cell type, options: "code" (code), "markdown" (Markdown), "raw" (raw text)
-            **kwargs: Additional parameters passed to cell creation function (e.g., metadata)
-            
-        Raises:
-            IndexError: When index is outside valid range [-1, len(notebook)]
-            ValueError: When cell_type is not a valid value
-            
-        Examples:
-            >>> # Insert code cell
-            >>> notebook.insert_cell(0, "import pandas as pd", cell_type="code")
-            
-            >>> # Insert Markdown cell
-            >>> notebook.insert_cell(1, "# Data Analysis", cell_type="markdown")
-            
-            >>> # Insert raw cell
-            >>> notebook.insert_cell(2, "Raw text", cell_type="raw")
-            
-            >>> # With metadata
-            >>> notebook.insert_cell(
-            ...     3, 
-            ...     "print('hello')", 
-            ...     cell_type="code",
-            ...     metadata={"tags": ["important"]}
-            ... )
-            
-            >>> # Dynamic type
-            >>> for cell_type, content in cells_to_add:
-            ...     notebook.insert_cell(index, content, cell_type=cell_type)
-            ...     index += 1
-        """
-        if index < -1 or index > len(self):
-            raise IndexError(f"Index {index} is outside valid range [-1, {len(self)}]")
-        if cell_type not in ["code", "markdown", "raw"]:
-            raise ValueError(f"Invalid cell type: {cell_type}")
-        
-        if index == -1:
-            if cell_type == "code":
-                self.add_code_cell(source, **kwargs)
-            elif cell_type == "markdown":
-                self.add_markdown_cell(source, **kwargs)
-            elif cell_type == "raw":
-                self.add_raw_cell(source, **kwargs)
-        else:
-            if cell_type == "code":
-                self.insert_code_cell(index, source, **kwargs)
-            elif cell_type == "markdown":
-                self.insert_markdown_cell(index, source, **kwargs)
-            elif cell_type == "raw":
-                self.insert_raw_cell(index, source, **kwargs)
-    
     def add_code_cell(self, source: str, **kwargs) -> int:
         """Add a code cell
 
@@ -370,37 +272,6 @@ class NotebookModel(MutableSequence):
             "status": reply_content["status"],
         }
 
-    def get_cell_metadata(self, index: int, key: str, default: t.Any = None) -> t.Any:
-        """Set a cell metadata.
-
-        Args:
-            index: Cell index
-            key: Metadata key
-        Returns:
-            Metadata value or the default value if key is not found.
-        """
-        return self.__getitem__(index)["metadata"].get(key, default)
-
-    def get_cell_source(self, index: int) -> None:
-        """Get cell source.
-
-        Args:
-            index: Cell index
-        Returns:
-            The cell source
-        """
-        return self.__getitem__(index)["source"]
-
-    def get_notebook_metadata(self, key: str, default: t.Any = None) -> None:
-        """Get a notebook metadata.
-
-        Args:
-            key: Metadata key
-        Returns:
-            Metadata value or the default value if not found
-        """
-        return self.metadata.get(key, default)
-
     def insert(self, index: int, value: dict[str, t.Any]) -> None:
         """Insert a new cell at position index.
 
@@ -412,36 +283,6 @@ class NotebookModel(MutableSequence):
         with self._lock:
             with self._doc._ydoc.transaction(origin=self._changes_origin):
                 self._doc.ycells.insert(index, ycell)
-
-    def insert_code_cell(self, index: int, source: str, **kwargs) -> None:
-        """Insert a code cell at position index.
-
-        Args:
-            index: The position of the inserted cell
-            source: Code cell source
-        """
-        cell = current_api.new_code_cell(source, **kwargs)
-        self.insert(index, cell)
-
-    def insert_markdown_cell(self, index: int, source: str, **kwargs) -> None:
-        """Insert a markdown cell at position index.
-
-        Args:
-            index: The position of the inserted cell
-            source: Markdown cell source
-        """
-        cell = current_api.new_markdown_cell(source, **kwargs)
-        self.insert(index, cell)
-    
-    def insert_raw_cell(self, index: int, source: str, **kwargs) -> None:
-        """Insert a raw cell at position index.
-
-        Args:
-            index: The position of the inserted cell
-            source: Raw cell source
-        """
-        cell = current_api.new_raw_cell(source, **kwargs)
-        self.insert(index, cell)
 
     def set_cell_metadata(self, index: int, key: str, value: t.Any) -> None:
         """Set a cell metadata.
@@ -509,7 +350,8 @@ class NotebookModel(MutableSequence):
         raw_ycell = self._doc.ycells[index]
         with self._lock:
             cell = raw_ycell.to_py().copy()
-            del self._doc.ycells[index]
+            with self._doc._ydoc.transaction(origin=self._changes_origin):
+                del self._doc.ycells[index]
         nbcell = NotebookNode(**cell)
         return nbcell
 
@@ -563,6 +405,70 @@ class NotebookModel(MutableSequence):
         # Return deleted cells in the original order
         return deleted_cells
 
+    def observe(self, callback: ChangeCallback) -> t.Callable[[], None]:
+        """Call `callback` with a `NotebookChange` after every change of the
+        notebook, local or received.
+
+        The callback runs inside the transaction that made the change: it
+        must not block, and it must not edit the notebook.
+
+        Returns:
+            A function that stops the observation.
+        """
+        self._observers.append(callback)
+        if self._observer_subscriptions is None:
+            self._subscribe_observers()
+
+        def unobserve() -> None:
+            if callback in self._observers:
+                self._observers.remove(callback)
+
+        return unobserve
+
+    def _subscribe_observers(self) -> None:
+        """Listen to the cells and the metadata of the current document."""
+        self._observer_subscriptions = (
+            self._doc._ycells.observe_deep(self._on_cells_events),
+            self._doc._ymeta.observe_deep(self._on_meta_events),
+        )
+
+    def _is_local(self, events: list[t.Any]) -> bool:
+        transaction = getattr(events[0], "transaction", None) if events else None
+        if transaction is None:
+            return False
+        origin = transaction.origin
+        return (origin() if callable(origin) else origin) == self._changes_origin
+
+    def _on_cells_events(self, events: list[t.Any]) -> None:
+        if not self._observers:
+            return
+        cells: list[str] = []
+        structure = False
+        ycells = self._doc._ycells
+        for event in events:
+            path = event.path
+            if not path:
+                # The list of cells itself: cells added or removed.
+                structure = True
+                for change in getattr(event, "delta", None) or []:
+                    for inserted in change.get("insert") or []:
+                        cell_id = inserted.get("id") if hasattr(inserted, "get") else None
+                        if cell_id and cell_id not in cells:
+                            cells.append(cell_id)
+            elif isinstance(path[0], int) and path[0] < len(ycells):
+                cell_id = ycells[path[0]].get("id")
+                if cell_id and cell_id not in cells:
+                    cells.append(cell_id)
+        self._notify(NotebookChange(self._is_local(events), tuple(cells), structure, False))
+
+    def _on_meta_events(self, events: list[t.Any]) -> None:
+        if self._observers:
+            self._notify(NotebookChange(self._is_local(events), (), False, True))
+
+    def _notify(self, change: NotebookChange) -> None:
+        for callback in list(self._observers):
+            callback(change)
+
     def _fix_model(self) -> None:
         """Fix the model to set mandatory notebook attributes."""
         with self._lock:
@@ -579,3 +485,8 @@ class NotebookModel(MutableSequence):
         doc = pycrdt.Doc()
         awareness = pycrdt.Awareness(doc)
         self._doc = YNotebook(ydoc=doc, awareness=awareness)
+        if self._observers:
+            # The observers follow the model to its new document.
+            self._subscribe_observers()
+        else:
+            self._observer_subscriptions = None

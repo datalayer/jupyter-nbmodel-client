@@ -59,12 +59,60 @@ To install the library, run the following command.
 pip install jupyter_nbmodel_client
 ```
 
+## Loro or Yjs
+
+A live notebook is held in a CRDT. The client speaks two of them:
+
+| | `loro` (default) | `yjs` |
+| --- | --- | --- |
+| Server | [jupyter-server-nbmodel](https://github.com/datalayer/jupyter-server-nbmodel) (its default backend), Datalayer | `jupyter-collaboration`, Datalayer |
+| Install | `pip install jupyter_nbmodel_client` | `pip install "jupyter_nbmodel_client[yjs]"` |
+| Client | `LoroNbModelClient` | `NbModelClient` |
+| Model | `LoroNotebookModel` | `YNotebookModel` |
+| Jupyter endpoints | `PUT /api/loro/session/{path}`, `ws …/api/loro/ws/notebook/{roomId}` | `PUT /api/collaboration/session/{path}`, `ws …/api/collaboration/room/{format}:{type}:{fileId}` |
+| Datalayer endpoints | `GET /api/spacer/v1/sync/notebook/{id}`, `ws …/api/spacer/v1/sync/ws/notebook/{id}` | `GET /api/spacer/v1/documents/{id}`, `ws …/api/spacer/v1/documents/ws/{id}` |
+
+Both clients are a `NotebookModel`: the same cells, the same methods, `execute_cell`
+and the presence methods included. Pick the backend with one flag, and write the rest
+once:
+
+```py
+from jupyter_nbmodel_client import get_notebook_client, get_notebook_websocket_url
+
+BACKEND = "loro"  # or "yjs"
+
+ws_url = get_notebook_websocket_url(
+    server_url="http://localhost:8888",
+    token="MY_TOKEN",
+    path="test.ipynb",
+    backend=BACKEND,
+)
+
+async with get_notebook_client(ws_url, backend=BACKEND) as notebook:
+    notebook.add_code_cell("print('hello world')")
+```
+
+To follow what happens in the notebook, observe it: the callback gets a
+`NotebookChange` saying whether the change was made here (`local`) or came from the
+room, which cells changed (`cells`, their ids), whether cells were added, removed or
+moved (`structure`) and whether the notebook metadata changed (`metadata`).
+
+```py
+stop = notebook.observe(lambda change: print(change.local, change.cells))
+...
+stop()
+```
+
+The examples below use the Yjs client against `jupyter-collaboration`; with
+`jupyter-server-nbmodel` and Loro, replace `NbModelClient` by `LoroNbModelClient` and
+`get_jupyter_notebook_websocket_url` by `get_jupyter_loro_websocket_url`.
+
 ## Usage with Jupyter
 
 1. Ensure you have the needed packages in your environment to run the example here after.
 
 ```sh
-pip install jupyterlab jupyter-collaboration matplotlib
+pip install "jupyter_nbmodel_client[yjs]" jupyterlab jupyter-collaboration matplotlib
 ```
 
 2. Start a JupyterLab server, setting a `port` and a `token` to be reused by the agent, and create a notebook `test.ipynb`.

@@ -8,6 +8,25 @@
 
 <!-- <START NEW CHANGELOG ENTRY> -->
 
+## Unreleased
+
+- Loro client, the default: `LoroNbModelClient` and `LoroNotebookModel`, over
+  [loro-sync](https://github.com/datalayer/loro-sync) rooms
+  (`ws …/api/loro/ws/notebook/{roomId}` on Jupyter with jupyter-server-nbmodel,
+  `ws …/api/spacer/v1/sync/ws/notebook/{id}` on Datalayer). It reconnects by itself and
+  writes a cell source as a text diff.
+- `NotebookModel` is now the API common to both backends; the Yjs model is `YNotebookModel`
+  (`NbModelClient` is unchanged). `get_notebook_client(url, backend="loro" | "yjs")` makes
+  the client of a backend.
+- `get_notebook_websocket_url(..., backend="loro" | "yjs")`, `loro` by default, with
+  `get_jupyter_loro_websocket_url` (`PUT /api/loro/session/{path}`) and
+  `get_datalayer_loro_websocket_url` (`GET /api/spacer/v1/sync/notebook/{id}`).
+- `NotebookModel.observe(callback)` reports every change as a `NotebookChange`
+  (`local`, `cells`, `structure`, `metadata`), on both backends.
+- The Yjs dependencies (`pycrdt`, `jupyter_ydoc`) moved to the `yjs` extra:
+  `pip install "jupyter_nbmodel_client[yjs]"` for `NbModelClient`.
+- New dependencies: `loro>=1.10`, `loro-sync>=1.1.0`.
+
 ## 1.5.0
 
 - Replace local `KernelClient` protocol with `JupyterKernelClient` typing from `jupyter-kernel-client`.
