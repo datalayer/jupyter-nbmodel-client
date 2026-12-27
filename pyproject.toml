@@ -23,7 +23,7 @@ classifiers = [
 ]
 dependencies = [
   "loro>=1.10",
-  "loro-sync>=1.1.0",
+  "loro-sync>=1.1.2",
   "nbformat>=5.10.4",
   "requests",
   "websockets>=15.0.1",
