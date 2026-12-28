@@ -22,8 +22,8 @@ classifiers = [
   "Framework :: Jupyter",
 ]
 dependencies = [
-  "loro>=1.10",
-  "loro-sync>=2.0.0",
+  "loro>=1.21.3,<2",
+  "loro-sync>=2.2.2",
   "nbmodel>=2.0.0",
   "nbformat>=5.10.4",
   "requests",
